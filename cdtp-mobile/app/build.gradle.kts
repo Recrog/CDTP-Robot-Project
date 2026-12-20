@@ -71,6 +71,9 @@ dependencies {
 
     implementation("org.opencv:opencv:4.10.0")
 
+    // Robot HTTP/WebSocket API (robot_esp32 docs/api.md)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
     val room = "2.6.1"
     implementation("androidx.room:room-runtime:$room")
     implementation("androidx.room:room-ktx:$room")

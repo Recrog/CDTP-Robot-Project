@@ -155,6 +155,12 @@ Bütün sayılar **Ayarlar** ekranından değiştirilebilir. Gerçek robotla aya
   - video kaydedildi; videonun SHA-256'sı PC'de hesaplanan değerle birebir aynı,
   - PDF üretildi, "Zinciri doğrula" → sağlam.
 - **ESP32 firmware'i** (simülatör + robot örneği) hatasız derleniyor.
+- **Robot Wi-Fi API (WS), 20.12.2026, realme 11:**
+  - Yerel robot simülatörü (`tools/robot_api_sim.py`, gerçek robotla aynı API, aynı Wi-Fi, düz `ws://`) ile 3 dk: 1767 paket, 0 kayıp, ortalama periyot 108 ms (~10 Hz), en büyük aralık 1,02 s, **0 kopma**.
+  - Robot yeniden başlatıldı (sunucu kapatılıp açıldı): uygulama "BAĞLANTI KOPTU" gösterdi, sonra kendiliğinden yeni oturum alıp birkaç saniyede bağlandı.
+  - `--battery` ile batarya/şarj alanları yayınlanınca uygulama bunları ek değişiklik olmadan gösterdi.
+  - İnternetteki mock sunucuda (Cloudflare üzerinden) telefonda ara ara kopma oluyor; aynı anda PC'den 60 s'de 0 kopma. Bu internet yolunun sorunu; robot yerel ağda olduğu için finalde bu yol kullanılmıyor. Mock yalnız veri biçimini denemek için kullanılmalı.
+  - 24 birim testi geçiyor (Robot API ayrıştırma ve şarj alanı yokken açık hata nedeni dahil).
 
 ### Bekleyen
 - Gerçek ESP32 ile BLE bağlantısı ve 10 dakikalık 1 Hz testi.
@@ -347,6 +353,30 @@ python tools/analyze_telemetry.py <telemetri.csv>  :: 1 Hz kabul testi
 
 ---
 
+### Robot Wi-Fi API (WS) ile bağlantı (güncel robot firmware'i)
+
+Robot ESP32'si HTTP + WebSocket API'si sunar (Kürşad'ın `docs/api.md`, v1). Uygulama yalnız izler: oturum alır, `/ws`'e abone olur, ~10 Hz durum alır. Komut göndermez, kontrolü almaz.
+
+1. Telefonu robotla aynı Wi-Fi'ye bağlayın (ya da robotun kendi AP'sine). AP'de internet olmadığı için Android "İnternet yok, bağlı kalınsın mı?" diye sorarsa **Evet** deyin. Uygulama bağlantıyı Wi-Fi ağına kendisi bağlar; mobil veri açık olsa da robota Wi-Fi üzerinden gider.
+2. **Bağlantı → Robot Wi-Fi API (WS)** → adres: `http://192.168.4.1` (robot AP) veya `http://robot.local` veya robotun IP'si → **Bağlan**.
+3. Rozet "Bağlı · ROBOT-API" olmalı. "Robot durumu (API)" kartında mod, eğim, hız, mesafe, yaw ve RSSI canlı görünür.
+4. WS 0,7 s susarsa uygulama `GET /api/state` ile 500 ms'de bir yoklar (API dokümanı bölüm 9); WS arka planda yeniden bağlanır. 2 s veri gelmezse "BAĞLANTI KOPTU" yazar.
+
+**Robot olmadan aynı senaryoyu denemek:** PC ve telefon aynı Wi-Fi'de olsun.
+```
+pip install aiohttp
+python tools/robot_api_sim.py            # firmware gibi: batarya/şarj yok
+python tools/robot_api_sim.py --battery  # batarya + şarj alanları da var
+```
+Uygulamada adres `http://<PC'nin IP'si>:8080`. 10 dk bağlı bırakın → "Bağlantı kalitesi" kartında kopma 0, en büyük aralık < 2 s olmalı.
+
+**Eksik (robot firmware'i):** API v1 batarya ve şarj durumunu yayınlamıyor. Şartname Ö4.1 "şarj durumu ve eğim" istiyor; Şarj ve Bütünleşik görevler de şarj sinyaliyle doğrulanıyor. Robot `/api/state` ve WS `data` içine şu iki alanı eklerse uygulama ek değişiklik olmadan okur:
+```json
+"battery": 87,      // yüzde, 0-100 (GPIO34 bölücüden)
+"charging": true    // istasyonda şarj oluyor mu (dock/CHG girişi)
+```
+Bu alanlar yokken uygulama "yayınlanmıyor" gösterir. Şarj testlerinde de kaldı nedeni olarak "Robot şarj durumu yayınlamıyor" yazar.
+
 ## 10. Sorun giderme
 
 | Belirti | Çözüm |
@@ -383,6 +413,8 @@ python tools/analyze_telemetry.py <telemetri.csv>  :: 1 Hz kabul testi
 
 | İş | Kim | Ne zaman |
 |---|---|---|
+| Robot API'ye `battery` + `charging` alanları (Ö4.1, Ö3, Ö5 için şart) | Kürşad (+ Elektrik: ADC/CHG girişi) | Finalden önce |
+| Gerçek robota Wi-Fi API ile 10 dk bağlantı testi | Recep + Kürşad | Robot hazır olunca |
 | Simülatör ESP32 ile BLE + 10 dk 1 Hz testi | Recep | ESP32 gelince |
 | Robot ESP32'sine telemetri modülünü taşıma | Recep + Kontrol | Faz 5 (hafta 9–11) |
 | CHG/STAT → GPIO ve batarya ADC | Elektrik | Faz 5 |

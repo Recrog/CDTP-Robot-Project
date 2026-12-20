@@ -101,7 +101,7 @@ fun LinkBadge() {
     val latest by c.telemetry.latest.collectAsStateWithLifecycle()
     val (color, text) = when {
         status.phase == LinkPhase.IDLE -> Color.Gray to "Bağlı değil"
-        alive -> PassGreen to "${status.kind?.label ?: ""} · %${latest?.batteryPct ?: "-"} · ${latest?.let { fmt(it.tiltDeg, 1) } ?: "-"}°"
+        alive -> PassGreen to "${status.kind?.label ?: ""} · ${latest?.batteryText ?: "-"} · ${latest?.let { fmt(it.tiltDeg, 1) } ?: "-"}°"
         status.phase == LinkPhase.ERROR -> FailRed to status.detail.take(28)
         latest != null -> FailRed to "BAĞLANTI KOPTU"
         else -> WarnAmber to status.phase.label

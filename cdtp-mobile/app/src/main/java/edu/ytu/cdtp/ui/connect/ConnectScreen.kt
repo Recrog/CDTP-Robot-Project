@@ -38,6 +38,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.graphics.Color
+import edu.ytu.cdtp.SettingsStore
 import edu.ytu.cdtp.report.PdfExporter
 import edu.ytu.cdtp.telemetry.LinkKind
 import edu.ytu.cdtp.telemetry.LinkPhase
@@ -79,6 +81,7 @@ fun ConnectScreen(onBack: () -> Unit) {
                             LinkKind.BLE -> "ESP32 + NimBLE. Cihaz adı CDTP-ROBOT, ICD servis UUID'si 8f3a0001-…"
                             LinkKind.CLASSIC_SPP -> "HC-05/HC-06 ya da ESP32 BluetoothSerial. Önce telefon ayarlarından eşleştirin (PIN genelde 1234). Çerçeve: A5 5A + 11 byte + XOR."
                             LinkKind.WIFI_UDP -> "Robot (ESP32 Wi-Fi / Raspberry Pi) paketleri bu telefonun IP'sine ya da 255.255.255.255'e UDP ile gönderir."
+                            LinkKind.ROBOT_WS -> "Denge robotunun ESP32 HTTP/WebSocket API'si: oturum alınır, /ws'ye abone olunur, ~10 Hz durum gelir. Uygulama yalnız izler, robota komut göndermez."
                             LinkKind.SIMULATOR -> "Donanım olmadan uygulamayı denemek için. ESP32 simülatörüyle aynı veriyi üretir."
                         },
                         style = MaterialTheme.typography.bodySmall,
@@ -90,6 +93,7 @@ fun ConnectScreen(onBack: () -> Unit) {
                     LinkKind.CLASSIC_SPP -> SppPanel()
                     LinkKind.WIFI_UDP -> UdpPanel()
                     LinkKind.SIMULATOR -> SimPanel()
+                    LinkKind.ROBOT_WS -> RobotWsPanel()
                 }
                 if (status.phase != LinkPhase.IDLE) {
                     OutlinedButton(onClick = { c.telemetry.disconnect() }, modifier = Modifier.fillMaxWidth()) { Text("Bağlantıyı kapat") }
@@ -97,6 +101,7 @@ fun ConnectScreen(onBack: () -> Unit) {
             }
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TelemetryPanel()
+                if (status.kind == LinkKind.ROBOT_WS) RobotApiPanel()
                 StatsPanel(ctx)
                 EventsPanel()
             }
@@ -191,6 +196,52 @@ private fun UdpPanel() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RobotWsPanel() {
+    val c = appContainer()
+    var base by remember { mutableStateOf(c.settings.robotApiBase) }
+    fun go(url: String) {
+        base = url
+        c.settings.robotApiBase = url
+        c.telemetry.connect(LinkKind.ROBOT_WS, url)
+    }
+    SectionCard("Robot Wi-Fi API") {
+        OutlinedTextField(base, { base = it.trim() }, label = { Text("HTTP taban adresi") }, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        Button(onClick = { go(base) }) { Text("Bağlan") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { go("http://192.168.4.1") }) { Text("Robot AP (192.168.4.1)", fontSize = 12.sp) }
+            OutlinedButton(onClick = { go("http://robot.local") }) { Text("robot.local", fontSize = 12.sp) }
+            OutlinedButton(onClick = { go(SettingsStore.MOCK_ROBOT_API) }) { Text("Mock test sunucusu", fontSize = 12.sp) }
+        }
+        Text("Telefon robotla aynı Wi-Fi ağında olmalı (veya robotun AP'sine bağlanın). Gerçek robotta yalnız adres değişir; " +
+            "yollar aynıdır: /api/session, /ws.", style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun RobotApiPanel() {
+    val c = appContainer()
+    val s by c.telemetry.robotApi.collectAsStateWithLifecycle()
+    SectionCard("Robot durumu (API)") {
+        val r = s
+        if (r == null) {
+            Text("Henüz durum paketi yok.", style = MaterialTheme.typography.bodySmall)
+        } else {
+            KvRow("Mod / armed", "${r.mode} · ${if (r.armed) "ARMED" else "disarmed"}${if (r.busy) " · görevde" else ""}", bold = true)
+            KvRow("Hata", r.fault, if (r.fault == "none") Color.Unspecified else FailRed)
+            KvRow("Pitch / hedef", "${fmt(r.pitch, 1)}° / ${fmt(r.pitchRef, 1)}°")
+            KvRow("Hız", "${fmt(r.speed, 2)} m/s")
+            KvRow("Mesafe (enkoder)", "${fmt(r.distance, 2)} m")
+            KvRow("Yaw / yaw hızı", "${fmt(r.yaw, 1)}° / ${fmt(Math.toDegrees(r.yawRate), 1)}°/s")
+            KvRow("Batarya / şarj", "${r.batteryPct?.let { "%$it" } ?: "yayınlanmıyor"} / ${r.charging?.let { if (it) "ŞARJDA" else "yok" } ?: "yayınlanmıyor"}")
+            r.wifiRssi?.let { KvRow("Wi-Fi RSSI", "$it dBm") }
+            KvRow("Kalibrasyon", if (r.calibrated) "hazır" else "yok")
+        }
+    }
+}
+
 @Composable
 private fun SimPanel() {
     val c = appContainer()
@@ -221,13 +272,13 @@ private fun TelemetryPanel() {
     val alive by c.telemetry.alive.collectAsStateWithLifecycle()
     val t by c.telemetry.latest.collectAsStateWithLifecycle()
     val tilts by c.telemetry.tiltHistory.collectAsStateWithLifecycle()
-    SectionCard("Canlı telemetri (1 Hz)") {
+    SectionCard(if (status.kind == LinkKind.ROBOT_WS) "Canlı telemetri (~10 Hz)" else "Canlı telemetri (1 Hz)") {
         KvRow("Durum", "${status.phase.label}${status.deviceName?.let { " · $it" } ?: ""}",
             when { alive -> PassGreen; status.phase == LinkPhase.IDLE -> MaterialTheme.colorScheme.onSurface; else -> WarnAmber }, true)
         if (status.detail.isNotBlank()) Text(status.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!alive && t != null) Text("BAĞLANTI KOPTU", color = FailRed, fontWeight = FontWeight.Black, fontSize = 20.sp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Big("Batarya", t?.let { "%${it.batteryPct}" } ?: "-")
+            Big("Batarya", t?.batteryText ?: "-")
             Big("Eğim", t?.let { "${fmt(it.tiltDeg, 1)}°" } ?: "-")
             Big("Şarj", t?.let { if (it.charging) "ŞARJDA" else "yok" } ?: "-")
             Big("Robot", t?.state?.label ?: "-")
@@ -251,11 +302,20 @@ private fun StatsPanel(ctx: Context) {
     val t by c.telemetry.latest.collectAsStateWithLifecycle()
     val now = rememberTicker(100)
     val age = if (s.lastRxElapsedMs > 0) now - s.lastRxElapsedMs else null
-    SectionCard("Bağlantı kalitesi (kabul: periyot 1 s ±50 ms, kayıp < %1, aralık < 2 s)") {
+    val status by c.telemetry.status.collectAsStateWithLifecycle()
+    // Robot API ~10 Hz yayınlar: şartname "en az 1 Hz" ister, bu yüzden periyot ≤ 1050 ms yeterli.
+    // ICD (BLE/SPP/UDP) bağlantıları tam 1 Hz gönderir: 1000 ± 50 ms.
+    val wsLink = status.kind == LinkKind.ROBOT_WS
+    val periodOk = s.meanPeriodMs == 0.0 ||
+        if (wsLink) s.meanPeriodMs <= 1050 else kotlin.math.abs(s.meanPeriodMs - 1000) <= 50
+    SectionCard(
+        if (wsLink) "Bağlantı kalitesi (kabul: periyot ≤ 1 s, aralık < 2 s)"
+        else "Bağlantı kalitesi (kabul: periyot 1 s ±50 ms, kayıp < %1, aralık < 2 s)"
+    ) {
         KvRow("Son paket yaşı", age?.let { "$it ms" } ?: "-", if ((age ?: 0) > 2000) FailRed else PassGreen, true)
         KvRow("Paket / kayıp", "${s.packets} / ${s.lost}  (%${fmt(s.lossPct, 2)})", if (s.lossPct < 1.0) PassGreen else FailRed)
         KvRow("Ortalama periyot", if (s.meanPeriodMs > 0) "${fmt(s.meanPeriodMs, 1)} ms" else "-",
-            if (s.meanPeriodMs == 0.0 || kotlin.math.abs(s.meanPeriodMs - 1000) <= 50) PassGreen else FailRed)
+            if (periodOk) PassGreen else FailRed)
         KvRow("En büyük aralık", "${s.maxGapMs} ms", if (s.maxGapMs <= 2000) PassGreen else FailRed)
         KvRow("Kopma (> 2 s)", "${s.disconnects}", if (s.disconnects == 0) PassGreen else FailRed)
         KvRow("Bozuk paket", "${s.badPackets}")

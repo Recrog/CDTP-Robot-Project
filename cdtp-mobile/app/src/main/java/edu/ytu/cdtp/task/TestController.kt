@@ -177,8 +177,8 @@ class TestController(
                 boxStatus = fs?.boxStatus ?: BoxStatus.UNKNOWN,
                 stationDistM = fs?.stationPos?.let { st -> pose?.pos?.dist(st) },
                 tiltDeg = if (fresh) tel!!.tiltDeg else null,
-                charging = if (fresh) tel!!.charging else null,
-                batteryPct = if (fresh) tel!!.batteryPct else null,
+                charging = if (fresh && tel!!.chargingKnown) tel.charging else null,
+                batteryPct = if (fresh && tel!!.batteryKnown) tel.batteryPct else null,
                 robotStateCode = if (fresh) tel!!.stateCode else null,
             )
 

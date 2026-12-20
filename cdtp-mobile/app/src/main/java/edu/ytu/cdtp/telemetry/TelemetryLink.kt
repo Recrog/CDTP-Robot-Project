@@ -11,6 +11,7 @@ enum class LinkKind(val label: String) {
     BLE("BLE (ESP32)"),
     CLASSIC_SPP("Klasik BT (HC-05/06)"),
     WIFI_UDP("Wi-Fi UDP"),
+    ROBOT_WS("Robot Wi-Fi API (WS)"),
     SIMULATOR("Simülatör"),
 }
 

@@ -128,6 +128,15 @@ class EvaluatorTest {
         assertFalse(r.passed)
     }
 
+    /** Robot API v1 şarj alanı yayınlamıyor (charging = null): kaldı + açık neden. */
+    @Test
+    fun chargingWithoutChargingFieldFailsWithReason() {
+        val ev = Evaluator.create(TaskSpec(TaskType.CHARGING), cfg)
+        val (r, _) = run(ev, dockSeq(2000).map { it.copy(charging = null) })
+        assertFalse(r.passed)
+        assertTrue(r.rules.any { "yayınlamıyor" in it.detail })
+    }
+
     @Test
     fun integratedFullSequencePasses() {
         val seq = sequence {

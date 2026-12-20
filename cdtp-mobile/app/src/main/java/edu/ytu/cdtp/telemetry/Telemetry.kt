@@ -30,8 +30,14 @@ data class Telemetry(
     val rxElapsedMs: Long,
     /** System.currentTimeMillis() — rapordaki zaman damgası için */
     val rxWallMs: Long,
+    /** Robot API (WS) şarj alanı yayınlamıyorsa false: charging değeri "bilinmiyor" sayılır. */
+    val chargingKnown: Boolean = true,
 ) {
     val state: RobotState get() = RobotState.of(stateCode)
+
+    /** Robot API (WS) batarya yayınlamıyorsa batteryPct = -1. */
+    val batteryKnown: Boolean get() = batteryPct in 0..100
+    val batteryText: String get() = if (batteryKnown) "%$batteryPct" else "yok"
 }
 
 /**

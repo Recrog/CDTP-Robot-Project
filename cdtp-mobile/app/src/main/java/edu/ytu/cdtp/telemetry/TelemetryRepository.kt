@@ -42,7 +42,7 @@ class TelemetryRepository(
     private val ctx: Context,
     private val scope: CoroutineScope,
     private val timeoutMs: () -> Long,
-) : LinkCallbacks {
+) : RobotApiCallbacks {
 
     private val _status = MutableStateFlow(LinkStatus())
     val status: StateFlow<LinkStatus> = _status.asStateFlow()
@@ -64,6 +64,11 @@ class TelemetryRepository(
     val events: SharedFlow<LogEvent> = _events.asSharedFlow()
     private val _recentEvents = MutableStateFlow<List<LogEvent>>(emptyList())
     val recentEvents: StateFlow<List<LogEvent>> = _recentEvents.asStateFlow()
+
+    /** Robot Wi-Fi API bağlantısında son ham durum (mod, hız, yaw, mesafe…). */
+    private val _robotApi = MutableStateFlow<RobotApiState?>(null)
+    val robotApi: StateFlow<RobotApiState?> = _robotApi.asStateFlow()
+    private var wsSeq = 0
 
     private var link: TelemetryLink? = null
     val simulator: SimulatedLink? get() = link as? SimulatedLink
@@ -89,6 +94,7 @@ class TelemetryRepository(
             LinkKind.CLASSIC_SPP -> SppLink(ctx, this, requireNotNull(target) { "SPP adresi gerekli" })
             LinkKind.WIFI_UDP -> UdpLink(ctx, this, target?.toIntOrNull() ?: Icd.DEFAULT_UDP_PORT)
             LinkKind.SIMULATOR -> SimulatedLink(this)
+            LinkKind.ROBOT_WS -> RobotWsLink(ctx, this, requireNotNull(target) { "Robot API adresi gerekli" })
         }
         link = l
         _status.value = LinkStatus(kind, LinkPhase.CONNECTING, "Başlatılıyor")
@@ -108,6 +114,8 @@ class TelemetryRepository(
     fun resetStats() = synchronized(lock) {
         prev = null; gapSum = 0; gapCount = 0; hadData = false
         packetLog.clear()
+        wsSeq = 0
+        _robotApi.value = null
         _stats.value = LinkStats()
         _tiltHistory.value = emptyList()
     }
@@ -119,6 +127,25 @@ class TelemetryRepository(
             synchronized(lock) { _stats.value = _stats.value.copy(badPackets = _stats.value.badPackets + 1) }
             return
         }
+        ingest(t, now)
+    }
+
+    /**
+     * Robot API WS paketi (~10 Hz JSON). Eğim = pitch; batarya/şarj firmware yayınlarsa kullanılır,
+     * yoksa batarya -1 (bilinmiyor), şarj false. seq uygulama tarafında sayılır (API'de seq yok).
+     */
+    override fun onRobotState(s: RobotApiState) {
+        if (link?.kind != LinkKind.ROBOT_WS) return
+        val now = SystemClock.elapsedRealtime()
+        _robotApi.value = s
+        val seq = synchronized(lock) { wsSeq.also { wsSeq = (wsSeq + 1) and 0xFFFF } }
+        ingest(
+            Telemetry(seq, s.timeMs, s.batteryPct ?: -1, s.pitch, s.charging ?: false, s.icdState, now, System.currentTimeMillis(), chargingKnown = s.charging != null),
+            now,
+        )
+    }
+
+    private fun ingest(t: Telemetry, now: Long) {
         val firstEver: Boolean
         synchronized(lock) {
             val s = _stats.value

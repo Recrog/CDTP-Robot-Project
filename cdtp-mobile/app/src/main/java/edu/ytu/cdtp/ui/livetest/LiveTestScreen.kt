@@ -123,7 +123,7 @@ fun LiveTestScreen(onBack: () -> Unit, onDone: (Long) -> Unit) {
                     val box = frame?.boxStatus ?: BoxStatus.UNKNOWN
                     KvRow("Kutu", box.label, when (box) { BoxStatus.ON_ROBOT -> PassGreen; BoxStatus.DROPPED -> FailRed; else -> WarnAmber }, true)
                     KvRow("Eğim", tel?.let { "${fmt(it.tiltDeg, 1)}°" } ?: "-", if (alive) Color.Unspecified else FailRed, true)
-                    KvRow("Şarj / batarya", tel?.let { "${if (it.charging) "ŞARJDA" else "yok"} · %${it.batteryPct}" } ?: "-", if (alive) Color.Unspecified else FailRed)
+                    KvRow("Şarj / batarya", tel?.let { "${if (it.charging) "ŞARJDA" else "yok"} · ${it.batteryText}" } ?: "-", if (alive) Color.Unspecified else FailRed)
                     KvRow("Bağlantı", if (alive) "veri akıyor" else "KOPUK", if (alive) PassGreen else FailRed, true)
                 }
 

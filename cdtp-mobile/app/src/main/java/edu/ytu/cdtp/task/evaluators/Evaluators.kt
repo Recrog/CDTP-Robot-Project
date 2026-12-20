@@ -133,6 +133,7 @@ class ChargingEvaluator(cfg: EvalConfig, private val mode: ChargeMode) : Evaluat
     private var lastBattery: Int? = null
     private var sawSarjdaState = false
     private var lastStationDist: Double? = null
+    private var sawChargingField = false
 
     private fun docked(s: TrackSample) =
         s.stationDistM != null && s.stationDistM < cfg.dockDistM && s.motion == MotionState.STATIC
@@ -141,6 +142,7 @@ class ChargingEvaluator(cfg: EvalConfig, private val mode: ChargeMode) : Evaluat
         acc.add(s)
         lastBattery = s.batteryPct ?: lastBattery
         lastStationDist = s.stationDistM ?: lastStationDist
+        if (s.charging != null) sawChargingField = true
         if (s.robotStateCode == RobotState.SARJDA.code) sawSarjdaState = true
         val t = s.tMs
         if (dockT == null && docked(s)) {
@@ -203,7 +205,7 @@ class ChargingEvaluator(cfg: EvalConfig, private val mode: ChargeMode) : Evaluat
         rules += RuleResult(
             "Telemetri: şarj ≤ ${f(cfg.chargeStartMaxS, 0)} s içinde başladı",
             d != null && d <= cfg.chargeStartMaxS,
-            d?.let { "Gecikme ${f(it, 1)} s" + if (chargingBeforeDock) " (yerleşmeden önce zaten şarjda)" else "" } ?: "Şarj sinyali gelmedi",
+            d?.let { "Gecikme ${f(it, 1)} s" + if (chargingBeforeDock) " (yerleşmeden önce zaten şarjda)" else "" } ?: if (sawChargingField) "Şarj sinyali gelmedi" else "Robot şarj durumu yayınlamıyor (telemetride charging alanı yok)",
         )
         if (cfg.dockTiltCheck) {
             val avg = if (dockTilts.isEmpty()) null else dockTilts.average()
@@ -254,6 +256,7 @@ class IntegratedEvaluator(cfg: EvalConfig) : Evaluator(cfg) {
     private var stepTurn0 = 0.0
     private var maxTurnInMove = 0.0
     private var lastStationDist: Double? = null
+    private var sawChargingField = false
 
     private val hold get() = (cfg.integStaticHoldS * 1000).toLong()
     private val timeout get() = (cfg.integStepTimeoutS * 1000).toLong()
@@ -272,6 +275,7 @@ class IntegratedEvaluator(cfg: EvalConfig) : Evaluator(cfg) {
     override fun onSample(s: TrackSample): String? {
         acc.add(s)
         lastStationDist = s.stationDistM ?: lastStationDist
+        if (s.charging != null) sawChargingField = true
         val t = s.tMs
         if (acc.boxDropped) { failedReason = "Kutu düştü"; return failedReason }
         if (idx >= steps.size) return if (t - doneAt.last() >= 1000) "Bütün adımlar tamamlandı" else null
@@ -289,7 +293,9 @@ class IntegratedEvaluator(cfg: EvalConfig) : Evaluator(cfg) {
             Step.CHARGE -> {
                 if (s.charging == true) advance(t)
                 else if (t - stepStart > (cfg.chargeStartMaxS * 1000).toLong()) {
-                    failedReason = "Şarj ${f(cfg.chargeStartMaxS, 0)} s içinde başlamadı"; return failedReason
+                    failedReason = "Şarj ${f(cfg.chargeStartMaxS, 0)} s içinde başlamadı" +
+                        if (sawChargingField) "" else " (robot şarj durumu yayınlamıyor)"
+                    return failedReason
                 }
             }
         }

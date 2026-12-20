@@ -67,11 +67,19 @@ class SettingsStore(ctx: Context) {
         get() = prefs.getString("spp_addr", null)
         set(v) = prefs.edit().putString("spp_addr", v).apply()
 
+    /** Robot HTTP/WS API taban adresi (docs/api.md). */
+    var robotApiBase: String
+        get() = prefs.getString("robot_api_base", null) ?: DEFAULT_ROBOT_API
+        set(v) = prefs.edit().putString("robot_api_base", v).apply()
+
     var udpPort: Int
         get() = prefs.getInt("udp_port", 4210)
         set(v) = prefs.edit().putInt("udp_port", v).apply()
 
     companion object {
+        const val DEFAULT_ROBOT_API = "http://192.168.4.1"
+        /** Ekibin mock test sunucusu (sahte veri); profil panelden kopyalandı. */
+        const val MOCK_ROBOT_API = "https://denge-robotu-api-test.kurs4d.chatgpt.site/t/46cc5b2e6b284a508c52276ad9923fd3"
         val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
         fun configHash(c: EvalConfig) = HashChain.sha256Hex(json.encodeToString(c).toByteArray())
     }
